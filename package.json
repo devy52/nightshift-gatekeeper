@@ -1,0 +1,20 @@
+{
+  "name": "nightshift-gatekeeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Crash-safe overnight Omega + Tirion + SonarQube agent crew for WeMakeDevs Night Shift",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test src/index.test.mjs"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.9.0",
+    "@future-agi/omega-memory": "^1.9.0",
+    "@future-agi/omega-sdk": "^1.9.0"
+  }
+}
