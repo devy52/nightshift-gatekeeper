@@ -1,3 +1,5 @@
+> **Docs:** **README** · [PRD](docs/PRD.md) · [TRD](docs/TRD.md) · [DESIGN](docs/DESIGN.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [FLOWS](docs/FLOWS.md) · [CODEBASE_MAP](docs/CODEBASE_MAP.md) · [DECISIONS](docs/DECISIONS.md) · [TASKS](docs/TASKS.md) · [GUARDRAILS](docs/GUARDRAILS.md) · [TESTS-INSTRUCTIONS](docs/TESTS-INSTRUCTIONS.md)
+
 # NightShift Gatekeeper
 
 Crash-safe overnight **Omega + Tirion + SonarQube** agent crew for the **WeMakeDevs Night Shift** hackathon.
