@@ -247,14 +247,19 @@ export function createTools({ runsDir, dryRun = false }) {
       checkoutFixBranch(targetDir, branch);
 
       const prompt = `Fix SonarQube issue ${issueKey} in ${component}: ${message}. Keep the change minimal.`;
+      const providerProfile = process.env.TIRION_PROVIDER_PROFILE || "fireworks";
+      const baseModel = process.env.FIREWORKS_ORCHESTRATOR_MODEL;
+      const args = [
+        "-C", targetDir,
+        "--build-provider-profile", providerProfile,
+        ...(baseModel ? ["--build-base-model", baseModel] : []),
+        "--prompt", prompt,
+        "--prompt-permission-mode", "fail-on-ask",
+        "--timeout", String(timeoutSecs)
+      ];
       const result = spawnSync(
         tirionBin,
-        [
-          "-C", targetDir,
-          "--prompt", prompt,
-          "--prompt-permission-mode", "fail-on-ask",
-          "--timeout", String(timeoutSecs)
-        ],
+        args,
         { encoding: "utf8", timeout: (timeoutSecs + 15) * 1000 }
       );
       logStep(runsDir, "tirion_fix_finished", { issueKey, branch, exitCode: result.status });
