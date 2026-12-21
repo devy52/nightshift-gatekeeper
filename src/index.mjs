@@ -4,17 +4,17 @@
  * Purpose:
  *   Modeled on future-agi/omega cookbook 39 (crash-safe workflow) and
  *   cookbook 41 (nightly scheduled agent). Coordinates two agents:
- *     1. Triage & Gate Verifier — pulls open SonarQube issues and verifies fixes.
+ *     1. Triage & Gate Verifier — pulls open SonarQube issues and tracks state.
  *     2. Fixer (Tirion)         — applies isolated branch fixes via Tirion CLI.
  *
  * Persistence:
- *   - Every superstep checkpoint is atomically saved to runs/checkpoint.json
- *     (write temp file + renameSync) so a restarted process resumes from its
- *     last saved step without duplicating work.
+ *   - Every state transition is atomically saved to runs/checkpoint.json
+ *     (write temp file + renameSync) so a killed process resumes cleanly from
+ *     its last saved step without duplicating work.
  *   - Every step appends a secret-scrubbed timestamped JSON line to runs/.
  *
  * Usage:
- *   node src/index.mjs             # run once (or resume from checkpoint)
+ *   node src/index.mjs             # live run (or resume from checkpoint)
  *   node src/index.mjs --dry-run   # keyless scripted test run
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -36,6 +36,7 @@ import {
 
 const DEFAULT_RUNS_DIR = join(process.cwd(), "runs");
 const DEFAULT_MAX_RETRIES = 3;
+const DEFAULT_MAX_ISSUES_PER_RUN = 1;
 const SECRET_PATTERNS = [
   /gho_[A-Za-z0-9_]+/g,
   /ghp_[A-Za-z0-9_]+/g,
@@ -109,6 +110,62 @@ export function loadCheckpoint(checkpointPath) {
   return JSON.parse(readFileSync(checkpointPath, "utf8"));
 }
 
+/**
+ * Recover tasks left in `in_progress` after an abrupt process kill.
+ * Moves them back to `pending` so the next iteration retries cleanly.
+ */
+export function recoverInterruptedTasks(state) {
+  const queue = Array.isArray(state.queue) ? state.queue : [];
+  let recovered = 0;
+  for (const item of queue) {
+    if (item.status === "in_progress") {
+      item.status = "pending";
+      item.lastError = "recovered after interrupted run";
+      recovered += 1;
+    }
+  }
+  state.queue = queue;
+  return recovered;
+}
+
+/** Merge newly triaged SonarQube issues into the persisted queue without resetting completed items. */
+export function mergeIssueQueue(existingQueue, issues) {
+  const queue = Array.isArray(existingQueue) ? [...existingQueue] : [];
+  const seen = new Set(queue.map((item) => item.key));
+  for (const issue of issues) {
+    if (seen.has(issue.key)) continue;
+    seen.add(issue.key);
+    queue.push({
+      key: issue.key,
+      severity: issue.severity ?? "MAJOR",
+      rule: issue.rule ?? "unknown",
+      component: issue.component ?? "",
+      line: issue.line ?? null,
+      message: issue.message ?? "",
+      status: "pending",
+      attempts: 0,
+      branch: `nightshift/${String(issue.key).replace(/[^A-Za-z0-9_-]/g, "-")}`,
+      lastError: null
+    });
+  }
+  return queue;
+}
+
+/** Assert that the target git repo remote belongs to the allowed GitHub owner. */
+export function assertAllowedOwner(repoDir, allowedOwner) {
+  if (!allowedOwner) return;
+  const res = spawnSync("git", ["-C", repoDir, "remote", "get-url", "origin"], { encoding: "utf8" });
+  if (res.status !== 0) {
+    throw new Error(`Unable to read git origin remote in ${repoDir}`);
+  }
+  const remoteUrl = (res.stdout || "").trim();
+  const normalized = remoteUrl.toLowerCase();
+  if (!normalized.includes(`github.com/${allowedOwner.toLowerCase()}/`) &&
+      !normalized.includes(`github.com:${allowedOwner.toLowerCase()}/`)) {
+    throw new Error(`Refusing to operate on disallowed origin owner (expected ${allowedOwner}): ${remoteUrl}`);
+  }
+}
+
 /** Fetch open issues from SonarQube/SonarCloud, or return a safe sample in dry-run mode. */
 export async function fetchSonarIssues({ dryRun = false } = {}) {
   if (dryRun) {
@@ -138,6 +195,14 @@ export async function fetchSonarIssues({ dryRun = false } = {}) {
   }
   const body = await res.json();
   return body.issues ?? [];
+}
+
+/** Create and checkout an isolated branch for a single issue fix. */
+function checkoutFixBranch(repoDir, branchName) {
+  const res = spawnSync("git", ["-C", repoDir, "checkout", "-B", branchName], { encoding: "utf8" });
+  if (res.status !== 0) {
+    throw new Error(`git checkout -B ${branchName} failed: ${scrubSecrets(res.stderr).slice(0, 300)}`);
+  }
 }
 
 /** Build the two-agent NightShift workflow tools. */
@@ -172,11 +237,16 @@ export function createTools({ runsDir, dryRun = false }) {
       }
       const tirionBin = process.env.TIRION_BIN || "tirion";
       const targetDir = process.env.TARGET_REPO_DIR;
+      const allowedOwner = process.env.TARGET_ALLOWED_OWNER;
       const timeoutSecs = Number(process.env.TIRION_TIMEOUT_SECS || "300");
       if (!targetDir || !existsSync(targetDir)) {
         throw new Error(`TARGET_REPO_DIR does not exist: ${targetDir}`);
       }
-      const prompt = `Fix SonarQube issue ${issueKey} in ${component}: ${message}. Keep the change minimal and run pytest.`;
+      assertAllowedOwner(targetDir, allowedOwner);
+      const branch = `nightshift/${String(issueKey).replace(/[^A-Za-z0-9_-]/g, "-")}`;
+      checkoutFixBranch(targetDir, branch);
+
+      const prompt = `Fix SonarQube issue ${issueKey} in ${component}: ${message}. Keep the change minimal.`;
       const result = spawnSync(
         tirionBin,
         [
@@ -187,18 +257,24 @@ export function createTools({ runsDir, dryRun = false }) {
         ],
         { encoding: "utf8", timeout: (timeoutSecs + 15) * 1000 }
       );
-      logStep(runsDir, "tirion_fix_finished", { issueKey, exitCode: result.status });
+      logStep(runsDir, "tirion_fix_finished", { issueKey, branch, exitCode: result.status });
       if (result.status !== 0) {
-        return { issueKey, status: "failed", exitCode: result.status, stderr: scrubSecrets(result.stderr).slice(0, 500) };
+        return {
+          issueKey,
+          status: "failed",
+          branch,
+          exitCode: result.status,
+          stderr: scrubSecrets(result.stderr).slice(0, 500)
+        };
       }
-      return { issueKey, status: "patched", exitCode: 0 };
+      return { issueKey, status: "patched", branch, exitCode: 0 };
     }
   });
 
   return [triageSonar, runTirionFix];
 }
 
-/** Write a concise Morning Report markdown file into runs/. */
+/** Write an honest Morning Report markdown file into runs/. */
 export function writeMorningReport(runsDir, summary) {
   mkdirSync(runsDir, { recursive: true });
   const reportPath = join(runsDir, "MORNING_REPORT.md");
@@ -207,13 +283,16 @@ export function writeMorningReport(runsDir, summary) {
     "",
     `- **Generated:** ${new Date().toISOString()}`,
     `- **Run mode:** ${summary.mode}`,
-    `- **Issues triaged:** ${summary.triagedCount ?? 0}`,
     `- **Status:** ${summary.status}`,
-    `- **Recoveries:** ${summary.recoveries ?? 0}`,
+    `- **Issues in queue:** ${summary.total ?? 0}`,
+    `- **Patched:** ${summary.patched ?? 0}`,
+    `- **Needs human:** ${summary.needsHuman ?? 0}`,
+    `- **Pending:** ${summary.pending ?? 0}`,
+    `- **Crash recoveries:** ${summary.recoveries ?? 0}`,
     "",
     "## Next Actions",
-    "- Review any draft PRs or `needs_human` items before merging.",
-    "- Confirm SonarQube quality gate status on the fork."
+    "- Review any patched branches or `needs_human` items before merging.",
+    "- Confirm SonarQube quality gate status after rescans."
   ];
   writeFileSync(reportPath, `${lines.join("\n")}\n`, "utf8");
   return reportPath;
@@ -256,71 +335,137 @@ export function buildWorkflow(registeredTools = []) {
   });
 }
 
-/** Run the workflow with atomic checkpointing and resume support. */
-export async function runShift({ runsDir = DEFAULT_RUNS_DIR, dryRun = false } = {}) {
+/** Summarize queue counts for reporting. */
+function summarizeQueue(queue) {
+  const list = Array.isArray(queue) ? queue : [];
+  return {
+    total: list.length,
+    patched: list.filter((i) => i.status === "patched").length,
+    needsHuman: list.filter((i) => i.status === "needs_human").length,
+    pending: list.filter((i) => i.status === "pending").length
+  };
+}
+
+/** Run the workflow with atomic checkpointing, crash recovery, and bounded retries. */
+export async function runShift({
+  runsDir = DEFAULT_RUNS_DIR,
+  dryRun = false,
+  maxIssues = Number(process.env.MAX_ISSUES_PER_RUN || DEFAULT_MAX_ISSUES_PER_RUN)
+} = {}) {
   mkdirSync(runsDir, { recursive: true });
   const checkpointPath = join(runsDir, "checkpoint.json");
   const prior = loadCheckpoint(checkpointPath);
-  const recoveries = prior ? (prior.recoveries ?? 0) + 1 : 0;
+  const maxRetries = Number(process.env.MAX_RETRIES_PER_ISSUE || DEFAULT_MAX_RETRIES);
 
-  logStep(runsDir, prior ? "shift_resumed" : "shift_started", { dryRun, recoveries });
+  const state = {
+    startedAt: prior?.startedAt ?? new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    mode: dryRun ? "dry-run" : "live",
+    recoveries: prior ? (prior.recoveries ?? 0) + 1 : 0,
+    completedSteps: prior?.completedSteps ?? [],
+    queue: prior?.queue ?? [],
+    maxRetries
+  };
+
+  const recoveredCount = recoverInterruptedTasks(state);
+  saveCheckpoint(checkpointPath, state);
+  logStep(runsDir, prior ? "shift_resumed" : "shift_started", {
+    dryRun,
+    recoveries: state.recoveries,
+    recoveredTasks: recoveredCount
+  });
 
   const tools = new ToolRegistry();
   const toolList = createTools({ runsDir, dryRun });
   for (const t of toolList) {
     tools.register(t);
   }
+  const fixTool = toolList[1];
 
   const providers = new ProviderRegistry();
   const runtime = new OmegaRuntime({ providers, tools });
   const runner = new AgentWorkflowRunner({ runtime });
   const workflow = buildWorkflow(toolList);
 
-  // Save checkpoint before/after supersteps so a restart resumes cleanly.
-  const state = {
-    startedAt: prior?.startedAt ?? new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    mode: dryRun ? "dry-run" : "live",
-    recoveries,
-    completedSteps: prior?.completedSteps ?? [],
-    maxRetries: Number(process.env.MAX_RETRIES_PER_ISSUE || DEFAULT_MAX_RETRIES)
-  };
-  saveCheckpoint(checkpointPath, state);
-
   let triagedCount = 0;
   try {
-    const res = await fetchSonarIssues({ dryRun });
-    triagedCount = res.length;
+    const issues = await fetchSonarIssues({ dryRun });
+    triagedCount = issues.length;
+    state.queue = mergeIssueQueue(state.queue, issues);
     if (!state.completedSteps.includes("triage")) {
       state.completedSteps.push("triage");
-      state.updatedAt = new Date().toISOString();
-      saveCheckpoint(checkpointPath, state);
-      logStep(runsDir, "step_checkpointed", { step: "triage", triagedCount });
     }
+    state.updatedAt = new Date().toISOString();
+    saveCheckpoint(checkpointPath, state);
+    logStep(runsDir, "step_checkpointed", { step: "triage", triagedCount, queueSize: state.queue.length });
   } catch (err) {
     logStep(runsDir, "triage_error", { message: err.message });
     state.status = "triage_failed";
     saveCheckpoint(checkpointPath, state);
-    writeMorningReport(runsDir, { mode: state.mode, triagedCount: 0, status: "triage_failed", recoveries });
+    const counts = summarizeQueue(state.queue);
+    writeMorningReport(runsDir, { mode: state.mode, status: state.status, recoveries: state.recoveries, ...counts });
     throw err;
+  }
+
+  // Process up to maxIssues pending items one at a time with pre/post checkpointing.
+  let processed = 0;
+  for (const item of state.queue) {
+    if (processed >= maxIssues) break;
+    if (item.status !== "pending") continue;
+
+    processed += 1;
+    item.status = "in_progress";
+    item.attempts += 1;
+    state.updatedAt = new Date().toISOString();
+    saveCheckpoint(checkpointPath, state);
+    logStep(runsDir, "issue_claimed", { key: item.key, attempt: item.attempts, branch: item.branch });
+
+    try {
+      const outcome = await fixTool.execute({
+        issueKey: item.key,
+        component: item.component,
+        message: item.message
+      });
+      if (outcome.status === "patched") {
+        item.status = "patched";
+        item.lastError = null;
+      } else {
+        item.lastError = outcome.stderr || `exitCode=${outcome.exitCode}`;
+        item.status = item.attempts >= maxRetries ? "needs_human" : "pending";
+      }
+    } catch (err) {
+      item.lastError = scrubSecrets(err.message);
+      item.status = item.attempts >= maxRetries ? "needs_human" : "pending";
+      logStep(runsDir, "issue_error", { key: item.key, attempt: item.attempts, message: item.lastError });
+    }
+
+    state.updatedAt = new Date().toISOString();
+    saveCheckpoint(checkpointPath, state);
   }
 
   if (!state.completedSteps.includes("report")) {
     state.completedSteps.push("report");
-    state.status = "completed";
-    state.updatedAt = new Date().toISOString();
-    saveCheckpoint(checkpointPath, state);
-    logStep(runsDir, "step_checkpointed", { step: "report" });
   }
+  state.status = "completed";
+  state.updatedAt = new Date().toISOString();
+  saveCheckpoint(checkpointPath, state);
 
+  const counts = summarizeQueue(state.queue);
   const reportPath = writeMorningReport(runsDir, {
     mode: state.mode,
-    triagedCount,
-    status: state.status ?? "completed",
-    recoveries
+    status: state.status,
+    recoveries: state.recoveries,
+    ...counts
   });
-  logStep(runsDir, "shift_completed", { reportPath, triagedCount });
-  return { checkpointPath, reportPath, triagedCount, workflowId: workflow.id, hasRunner: Boolean(runner) };
+  logStep(runsDir, "shift_completed", { reportPath, ...counts });
+  return {
+    checkpointPath,
+    reportPath,
+    triagedCount,
+    processed,
+    workflowId: workflow.id,
+    hasRunner: Boolean(runner)
+  };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
