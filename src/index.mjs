@@ -37,6 +37,18 @@ import {
 const DEFAULT_RUNS_DIR = join(process.cwd(), "runs");
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_MAX_ISSUES_PER_RUN = 1;
+const DEFAULT_SHIFT_PAUSE_MS = 0;
+const RATE_LIMIT_PATTERN = /RESOURCE_EXHAUSTED|429|Too Many Requests|quota/i;
+
+/** Detect whether a Tirion failure output looks like a rate-limit or quota error. */
+export function isRateLimitError(text) {
+  return RATE_LIMIT_PATTERN.test(String(text ?? ""));
+}
+
+/** Sleep helper for inter-issue pacing during overnight shifts. */
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 const SECRET_PATTERNS = [
   /gho_[A-Za-z0-9_]+/g,
   /ghp_[A-Za-z0-9_]+/g,
@@ -247,22 +259,52 @@ export function createTools({ runsDir, dryRun = false }) {
       checkoutFixBranch(targetDir, branch);
 
       const prompt = `Fix SonarQube issue ${issueKey} in ${component}: ${message}. Keep the change minimal.`;
-      const providerProfile = process.env.TIRION_PROVIDER_PROFILE || "openrouter";
-      const baseModel = process.env.TIRION_BASE_MODEL || (providerProfile === "fireworks" ? process.env.FIREWORKS_ORCHESTRATOR_MODEL : "");
-      const args = [
-        "-C", targetDir,
-        "--build-provider-profile", providerProfile,
-        ...(baseModel ? ["--build-base-model", baseModel] : []),
-        "--prompt", prompt,
-        "--prompt-permission-mode", "fail-on-ask",
-        "--timeout", String(timeoutSecs)
-      ];
-      const result = spawnSync(
-        tirionBin,
-        args,
-        { encoding: "utf8", timeout: (timeoutSecs + 15) * 1000 }
-      );
-      logStep(runsDir, "tirion_fix_finished", { issueKey, branch, exitCode: result.status });
+      const providerProfile = process.env.TIRION_PROVIDER_PROFILE || "google";
+      const baseModel = process.env.TIRION_BASE_MODEL || "gemini-3.5-flash-lite";
+      const fallbackProfile = process.env.TIRION_FALLBACK_PROFILE || "";
+      const fallbackModel = process.env.TIRION_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+
+      const runOnce = (profile, model) => {
+        const args = [
+          "-C", targetDir,
+          "--build-provider-profile", profile,
+          ...(model ? ["--build-base-model", model] : []),
+          "--prompt", prompt,
+          "--prompt-permission-mode", "fail-on-ask",
+          "--timeout", String(timeoutSecs)
+        ];
+        return spawnSync(
+          tirionBin,
+          args,
+          { encoding: "utf8", timeout: (timeoutSecs + 15) * 1000 }
+        );
+      };
+
+      let usedProfile = providerProfile;
+      let usedModel = baseModel;
+      let result = runOnce(providerProfile, baseModel);
+
+      if (result.status !== 0 && isRateLimitError(result.stderr)) {
+        const fbProf = fallbackProfile || providerProfile;
+        if (fbProf !== providerProfile || fallbackModel !== baseModel) {
+          logStep(runsDir, "provider_fallback", {
+            issueKey,
+            from: `${providerProfile}:${baseModel}`,
+            to: `${fbProf}:${fallbackModel}`
+          });
+          usedProfile = fbProf;
+          usedModel = fallbackModel;
+          result = runOnce(fbProf, fallbackModel);
+        }
+      }
+
+      logStep(runsDir, "tirion_fix_finished", {
+        issueKey,
+        branch,
+        profile: usedProfile,
+        model: usedModel,
+        exitCode: result.status
+      });
       if (result.status !== 0) {
         return {
           issueKey,
@@ -413,10 +455,22 @@ export async function runShift({
   }
 
   // Process up to maxIssues pending items one at a time with pre/post checkpointing.
+  const pauseMs = dryRun ? 0 : Number(process.env.SHIFT_PAUSE_MS || DEFAULT_SHIFT_PAUSE_MS);
+  const maxShiftMs = Number(process.env.MAX_SHIFT_MINUTES || "360") * 60 * 1000;
+  const shiftStartMs = Date.now();
   let processed = 0;
   for (const item of state.queue) {
     if (processed >= maxIssues) break;
+    if (Date.now() - shiftStartMs >= maxShiftMs) {
+      logStep(runsDir, "shift_time_limit_reached", { elapsedMs: Date.now() - shiftStartMs });
+      break;
+    }
     if (item.status !== "pending") continue;
+
+    if (processed > 0 && pauseMs > 0) {
+      logStep(runsDir, "shift_pacing_pause", { pauseMs });
+      await sleep(pauseMs);
+    }
 
     processed += 1;
     item.status = "in_progress";

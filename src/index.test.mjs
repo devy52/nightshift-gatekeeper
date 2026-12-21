@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  isRateLimitError,
   loadCheckpoint,
   mergeIssueQueue,
   recoverInterruptedTasks,
@@ -11,6 +12,12 @@ import {
   saveCheckpoint,
   scrubSecrets
 } from "./index.mjs";
+
+test("isRateLimitError detects quota and 429 responses", () => {
+  assert.equal(isRateLimitError("Google rejected request (RESOURCE_EXHAUSTED)"), true);
+  assert.equal(isRateLimitError("OpenRouter 429 Too Many Requests"), true);
+  assert.equal(isRateLimitError("SyntaxError: unexpected token"), false);
+});
 
 test("scrubSecrets redacts known token formats", () => {
   const sample = "token=fw_abc123456 Bearer eyJ.foo.bar gho_xyz987654";
