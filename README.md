@@ -35,11 +35,24 @@ Crash-safe overnight **Omega + Tirion + SonarQube** agent crew for the **WeMakeD
    npm start
    ```
 
+## What the Agents Do
+1. **Triage & Gate Verifier Agent (`triage_sonar` — Omega):** Queries open SonarQube issues and security hotspots on `devy52/sqlparse`, prioritizes them, persists the queue atomically in `runs/checkpoint.json`, and verifies fixes against `pytest` and SonarQube rescans.
+2. **Fixer Agent (`run_tirion_fix` — Tirion):** Checks out an isolated branch (`nightshift/<issue-id>`) in `D:\PROJS\sqlparse-nightshift`, invokes `tirion.exe --prompt` with `--prompt-permission-mode fail-on-ask` and `--timeout` to apply a minimal fix + test, and never pushes to upstream or `master`.
+3. **Shift Lead (Morning Report):** Writes a secret-scrubbed timestamped JSONL log to `runs/run-YYYY-MM-DD.jsonl` on every step and generates an honest `runs/MORNING_REPORT.md` (triaged, patched, blocked, and recovered counts).
+
+## AI Tools Used (Besides Tirion)
+- **Future AGI Omega** (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`, CLI `1.9.0`) — durable workflow orchestration and crash recovery.
+- **Fireworks AI** (`accounts/fireworks/models/deepseek-v4p1-flash`) — configured LLM provider for agent reasoning (with Gemini / NVIDIA / OpenRouter available in `.env.example`).
+- **Google Antigravity (Gemini)** — coding assistant used during development to scaffold and verify the repository.
+
+## Logs & Artifacts
+- Timestamped step logs: `runs/run-YYYY-MM-DD.jsonl` (secret-scrubbed before write)
+- Atomic checkpoint state: `runs/checkpoint.json`
+- Overnight summary: `runs/MORNING_REPORT.md`
+
 ## How It Works
 - Modeled on `future-agi/omega` `examples/cookbook/39-crash-safe-workflow` and `41-nightly-scheduled-agent`.
-- **Agent 1 (Triage & Verifier):** Pulls open SonarQube issues, persists progress atomically to `runs/checkpoint.json`.
-- **Agent 2 (Fixer):** Calls `tirion.exe --prompt` with `--prompt-permission-mode fail-on-ask` and `--timeout` on isolated branches inside your fork.
-- **Logs & Report:** Every step writes a secret-scrubbed timestamped JSON line to `runs/run-YYYY-MM-DD.jsonl` and generates `runs/MORNING_REPORT.md`.
+- Restarting `node src/index.mjs` resumes from `runs/checkpoint.json` without duplicating completed steps.
 
 ## Safety
 - Never commit `.env` or API keys.
