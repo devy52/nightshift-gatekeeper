@@ -247,8 +247,8 @@ export function createTools({ runsDir, dryRun = false }) {
       checkoutFixBranch(targetDir, branch);
 
       const prompt = `Fix SonarQube issue ${issueKey} in ${component}: ${message}. Keep the change minimal.`;
-      const providerProfile = process.env.TIRION_PROVIDER_PROFILE || "fireworks";
-      const baseModel = process.env.FIREWORKS_ORCHESTRATOR_MODEL;
+      const providerProfile = process.env.TIRION_PROVIDER_PROFILE || "openrouter";
+      const baseModel = process.env.TIRION_BASE_MODEL || (providerProfile === "fireworks" ? process.env.FIREWORKS_ORCHESTRATOR_MODEL : "");
       const args = [
         "-C", targetDir,
         "--build-provider-profile", providerProfile,
