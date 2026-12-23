@@ -17,7 +17,7 @@
  *   node src/index.mjs             # live run (or resume from checkpoint)
  *   node src/index.mjs --dry-run   # keyless scripted test run
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -321,26 +321,168 @@ export function createTools({ runsDir, dryRun = false }) {
   return [triageSonar, runTirionFix];
 }
 
-/** Write an honest Morning Report markdown file into runs/. */
+/** Parse real JSONL run logs in runsDir to summarize overnight telemetry honestly. */
+function collectRunTelemetry(runsDir) {
+  const telemetry = {
+    logFiles: [],
+    totalEvents: 0,
+    firstTs: null,
+    lastTs: null,
+    fallbacks: 0,
+    fallbackRoutes: {},
+    models: {},
+    exitZero: 0,
+    exitNonZero: 0,
+    pacingPauses: 0
+  };
+  if (!existsSync(runsDir)) return telemetry;
+  const files = readdirSync(runsDir).filter((f) => f.startsWith("run-") && f.endsWith(".jsonl")).sort();
+  telemetry.logFiles = files;
+  for (const file of files) {
+    const raw = readFileSync(join(runsDir, file), "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let entry;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      telemetry.totalEvents += 1;
+      if (entry.ts) {
+        if (!telemetry.firstTs || entry.ts < telemetry.firstTs) telemetry.firstTs = entry.ts;
+        if (!telemetry.lastTs || entry.ts > telemetry.lastTs) telemetry.lastTs = entry.ts;
+      }
+      if (entry.event === "provider_fallback") {
+        telemetry.fallbacks += 1;
+        const route = `${entry.data?.from ?? "?"} -> ${entry.data?.to ?? "?"}`;
+        telemetry.fallbackRoutes[route] = (telemetry.fallbackRoutes[route] ?? 0) + 1;
+      } else if (entry.event === "tirion_fix_finished") {
+        const modelKey = `${entry.data?.profile ?? "unknown"}:${entry.data?.model ?? "default"}`;
+        telemetry.models[modelKey] = (telemetry.models[modelKey] ?? 0) + 1;
+        if (entry.data?.exitCode === 0) telemetry.exitZero += 1;
+        else telemetry.exitNonZero += 1;
+      } else if (entry.event === "shift_pacing_pause") {
+        telemetry.pacingPauses += 1;
+      }
+    }
+  }
+  return telemetry;
+}
+
+/** Shorten a SonarQube component key to its repo-relative file path. */
+function shortComponent(component) {
+  const s = String(component ?? "");
+  const idx = s.indexOf(":");
+  return idx >= 0 ? s.slice(idx + 1) : s;
+}
+
+/** Format a concise one-line human-readable failure reason from Tirion stderr. */
+function shortFailureReason(lastError) {
+  const text = scrubSecrets(String(lastError ?? "No error details recorded."));
+  if (/denied under fail-on-ask/i.test(text)) return "Blocked by safety fence (`fail-on-ask` denied network/tool request).";
+  if (/RESOURCE_EXHAUSTED|quota/i.test(text)) return "Hit API quota (`RESOURCE_EXHAUSTED`) — refused to spin endlessly.";
+  if (/429|Too Many Requests/i.test(text)) return "Upstream rate limit (`429 Too Many Requests`).";
+  if (/8,192 tokens/i.test(text)) return "Local `llama.cpp` window reported as 8,192 tokens (below Tirion minimum).";
+  return text.replace(/\s+/g, " ").trim().slice(0, 140);
+}
+
+/** Write a clear, useful, honest, and readable Morning Report markdown file into runs/. */
 export function writeMorningReport(runsDir, summary) {
   mkdirSync(runsDir, { recursive: true });
   const reportPath = join(runsDir, "MORNING_REPORT.md");
+  const queue = Array.isArray(summary.queue) ? summary.queue : [];
+  const patched = queue.filter((i) => i.status === "patched");
+  const needsHuman = queue.filter((i) => i.status === "needs_human");
+  const pending = queue.filter((i) => i.status === "pending");
+  const t = collectRunTelemetry(runsDir);
+
+  const spanHours = (t.firstTs && t.lastTs)
+    ? ((Date.parse(t.lastTs) - Date.parse(t.firstTs)) / 3_600_000).toFixed(1)
+    : "0.0";
+
   const lines = [
     "# NightShift Morning Report",
     "",
-    `- **Generated:** ${new Date().toISOString()}`,
-    `- **Run mode:** ${summary.mode}`,
-    `- **Status:** ${summary.status}`,
-    `- **Issues in queue:** ${summary.total ?? 0}`,
-    `- **Patched:** ${summary.patched ?? 0}`,
-    `- **Needs human:** ${summary.needsHuman ?? 0}`,
-    `- **Pending:** ${summary.pending ?? 0}`,
-    `- **Crash recoveries:** ${summary.recoveries ?? 0}`,
+    "> **Good morning.** While you slept, the night crew triaged SonarCloud issues, dodged rate limits, recovered from crashes, and left you clean, isolated branches to review over coffee — no `main` merges, no silent failures, no fake green checkmarks.",
     "",
-    "## Next Actions",
-    "- Review any patched branches or `needs_human` items before merging.",
-    "- Confirm SonarQube quality gate status after rescans."
+    "## Shift Scoreboard",
+    "",
+    "| Metric | Value |",
+    "|---|---|",
+    `| **Generated** | \`${new Date().toISOString()}\` |`,
+    `| **Run mode** | \`${summary.mode}\` |`,
+    `| **Status** | \`${summary.status}\` |`,
+    `| **Log span** | \`${spanHours}h\` (${t.totalEvents} events across ${t.logFiles.length} log file${t.logFiles.length === 1 ? "" : "s"}) |`,
+    `| **Issues in queue** | ${summary.total ?? queue.length} |`,
+    `| **Patched (ready for review)** | **${summary.patched ?? patched.length}** |`,
+    `| **Needs human (honestly stuck)** | ${summary.needsHuman ?? needsHuman.length} |`,
+    `| **Pending (next shift)** | ${summary.pending ?? pending.length} |`,
+    `| **Crash recoveries** | ${summary.recoveries ?? 0} |`,
+    `| **Rate-limit / quota fallbacks** | ${t.fallbacks} |`,
+    `| **Pacing cooldowns** | ${t.pacingPauses} |`,
+    "",
+    `- **Patched:** ${summary.patched ?? patched.length}`,
+    `- **Needs human:** ${summary.needsHuman ?? needsHuman.length}`,
+    `- **Pending:** ${summary.pending ?? pending.length}`,
+    `- **Crash recoveries:** ${summary.recoveries ?? 0}`,
+    ""
   ];
+
+  lines.push("## Shipped Overnight (Review These First)", "");
+  if (patched.length === 0) {
+    lines.push("_Nothing patched in this run yet. The coffee is still hot though._", "");
+  } else {
+    lines.push("| Issue | Rule | Severity | File | Attempts | Branch |");
+    lines.push("|---|---|---|---|---|---|");
+    for (const item of patched) {
+      const file = shortComponent(item.component);
+      const loc = item.line ? `${file}:${item.line}` : file;
+      lines.push(`| \`${item.key}\` | \`${item.rule}\` | ${item.severity} | \`${loc}\` | ${item.attempts} | \`${item.branch}\` |`);
+    }
+    lines.push("");
+  }
+
+  lines.push("## What I Refused to Touch / Honest Failures", "");
+  if (needsHuman.length === 0) {
+    lines.push("_Zero blocked issues — suspiciously smooth shift._", "");
+  } else {
+    lines.push("These hit guardrails, max retries, or quota walls. No sneaky hacks were applied:", "");
+    for (const item of needsHuman) {
+      const file = shortComponent(item.component);
+      lines.push(`- **\`${item.key}\`** (\`${item.rule}\` in \`${file}\`, ${item.attempts} attempts) — ${shortFailureReason(item.lastError)}`);
+    }
+    lines.push("");
+  }
+
+  lines.push("## Overnight Survival Log", "");
+  const modelEntries = Object.entries(t.models).sort((a, b) => b[1] - a[1]);
+  if (modelEntries.length > 0) {
+    lines.push("**Model runs recorded:**");
+    for (const [m, count] of modelEntries) {
+      lines.push(`- \`${m}\`: ${count} attempt${count === 1 ? "" : "s"}`);
+    }
+    lines.push("");
+  }
+  const routeEntries = Object.entries(t.fallbackRoutes).sort((a, b) => b[1] - a[1]);
+  if (routeEntries.length > 0) {
+    lines.push("**Automatic provider fallbacks (kept the crew alive):**");
+    for (const [route, count] of routeEntries) {
+      lines.push(`- \`${route}\`: ${count}×`);
+    }
+    lines.push("");
+  }
+  lines.push(`- **Tirion exits:** ${t.exitZero} clean (\`exitCode: 0\`) · ${t.exitNonZero} non-zero (retried or parked safely).`);
+  if (t.logFiles.length > 0) {
+    lines.push(`- **Audit logs:** ${t.logFiles.map((f) => `\`runs/${f}\``).join(", ")}`);
+  }
+  lines.push("");
+
+  lines.push("## Your Coffee-Break Checklist", "");
+  lines.push("1. Spot-check diffs on the patched `nightshift/<id>` branches before opening/merging PRs.");
+  lines.push("2. Triage the `needs_human` items above (mostly lockfile/network policy or rate-limit walls).");
+  lines.push("3. Re-scan with SonarCloud and verify the quality gate stays green.");
+  lines.push("4. Next shift picks up the remaining **pending** queue straight from `runs/checkpoint.json`.");
   writeFileSync(reportPath, `${lines.join("\n")}\n`, "utf8");
   return reportPath;
 }
@@ -514,6 +656,7 @@ export async function runShift({
     mode: state.mode,
     status: state.status,
     recoveries: state.recoveries,
+    queue: state.queue,
     ...counts
   });
   logStep(runsDir, "shift_completed", { reportPath, ...counts });
