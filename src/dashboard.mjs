@@ -89,7 +89,7 @@ export function buildDashboard(runsDir = DEFAULT_RUNS_DIR) {
     `What passed: ${patched.length} real SonarCloud issues patched on isolated nightshift/* branches (0 merges to main).`,
     `What failed & why: ${needsHuman.length} stopped honestly (fail-on-ask safety block, API quota limit, local 8,192-token ctx cap).`,
     `Survival: ${cp.recoveries ?? 0} crash recoveries, ${t.fallbacks} automatic provider fallbacks, ${t.pauses} rate-limit cooldowns.`,
-    `Full dashboard + comic recap: ${process.env.DASHBOARD_URL || "https://github.com/devy52/nightshift-gatekeeper/blob/main/runs/dashboard.html"}`
+    `Full dashboard + comic recap: ${process.env.DASHBOARD_URL || "https://devy52.github.io/nightshift-gatekeeper/runs/dashboard.html"}`
   ].join("\n");
 
   const tableRows = queue.map((i) => {

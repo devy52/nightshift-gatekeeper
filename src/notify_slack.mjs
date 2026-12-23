@@ -25,7 +25,7 @@ export function buildSlackPayload(runsDir = join(process.cwd(), "runs")) {
   const patched = queue.filter((i) => i.status === "patched").length;
   const failed = queue.filter((i) => i.status === "needs_human").length;
   const pending = queue.filter((i) => i.status === "pending").length;
-  const dashboardUrl = process.env.DASHBOARD_URL || "https://github.com/devy52/nightshift-gatekeeper/blob/main/runs/dashboard.html";
+  const dashboardUrl = process.env.DASHBOARD_URL || "https://devy52.github.io/nightshift-gatekeeper/runs/dashboard.html";
 
   return {
     text: `NightShift Morning Report: ${patched} passed, ${failed} failed, ${pending} pending.`,
