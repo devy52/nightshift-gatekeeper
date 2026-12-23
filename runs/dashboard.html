@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NightShift Morning Report</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --fg:#e6edf3; --muted:#8b949e; --ok:#3fb950; --warn:#d29922; --err:#f85149; --accent:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); padding:24px; }
+  .wrap { max-width:980px; margin:0 auto; }
+  header h1 { margin:0 0 6px; font-size:26px; }
+  header p { margin:0 0 20px; color:var(--muted); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:24px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .kpi .v { font-size:26px; font-weight:700; }
+  .kpi .l { font-size:12px; color:var(--muted); }
+  .ok { color:var(--ok); } .err { color:var(--err); } .warn { color:var(--warn); } .acc { color:var(--accent); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:18px; }
+  h2 { margin:0 0 12px; font-size:17px; }
+  .comic { width:100%; height:auto; display:block; border-radius:8px; background:#0b0f14; border:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  code { background:#0b0f14; padding:2px 5px; border-radius:4px; font-size:12px; }
+  .fail-card { border-left:3px solid var(--err); background:#0b0f14; padding:10px 12px; border-radius:6px; margin-bottom:10px; }
+  .fail-head { font-size:13px; margin-bottom:4px; }
+  .fail-file { color:var(--muted); font-size:12px; margin-bottom:4px; }
+  .fail-card p { margin:0; font-size:13px; }
+  pre { background:#0b0f14; border:1px solid var(--line); padding:12px; border-radius:6px; white-space:pre-wrap; font-size:12.5px; margin:0; }
+  button { background:var(--accent); color:#0d1117; border:0; border-radius:6px; padding:6px 12px; font-weight:600; cursor:pointer; margin-top:10px; }
+  footer { color:var(--muted); font-size:12px; text-align:center; margin-top:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>NightShift Morning Report</h1>
+    <p>Short &amp; honest handover: <strong>15</strong> isolated branches patched, <strong>3</strong> honestly stuck, <strong>0</strong> sneaky merges to <code>main</code>.</p>
+  </header>
+
+  <div class="grid">
+    <div class="kpi"><div class="v ok">15</div><div class="l">Patched</div></div>
+    <div class="kpi"><div class="v err">3</div><div class="l">Needs human</div></div>
+    <div class="kpi"><div class="v warn">7</div><div class="l">Pending</div></div>
+    <div class="kpi"><div class="v acc">14</div><div class="l">Crash recoveries</div></div>
+    <div class="kpi"><div class="v warn">24</div><div class="l">Provider fallbacks</div></div>
+    <div class="kpi"><div class="v">218</div><div class="l">Logged events</div></div>
+  </div>
+
+  <section>
+    <h2>Comic-Strip Recap</h2>
+    <svg class="comic" viewBox="0 0 920 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4-panel comic recap of the overnight run">
+      <rect x="12" y="16" width="212" height="178" rx="10" fill="#161b22" stroke="#30363d"/>
+      <rect x="240" y="16" width="212" height="178" rx="10" fill="#161b22" stroke="#30363d"/>
+      <rect x="468" y="16" width="212" height="178" rx="10" fill="#161b22" stroke="#30363d"/>
+      <rect x="696" y="16" width="212" height="178" rx="10" fill="#161b22" stroke="#30363d"/>
+
+      <text x="26" y="42" fill="#58a6ff" font-size="12" font-weight="700">1. SHIFT START</text>
+      <circle cx="118" cy="96" r="24" fill="#1f6feb"/>
+      <text x="118" y="102" fill="#fff" font-size="18" text-anchor="middle">25</text>
+      <text x="118" y="146" fill="#e6edf3" font-size="12" text-anchor="middle">Omega triaged 25</text>
+      <text x="118" y="164" fill="#8b949e" font-size="11" text-anchor="middle">real SonarCloud issues</text>
+
+      <text x="254" y="42" fill="#d29922" font-size="12" font-weight="700">2. PLOT TWIST</text>
+      <circle cx="346" cy="96" r="24" fill="#9e6a03"/>
+      <text x="346" y="102" fill="#fff" font-size="16" text-anchor="middle">429</text>
+      <text x="346" y="146" fill="#e6edf3" font-size="12" text-anchor="middle">24 quota fallbacks</text>
+      <text x="346" y="164" fill="#8b949e" font-size="11" text-anchor="middle">auto-switched &amp; cooled down</text>
+
+      <text x="482" y="42" fill="#3fb950" font-size="12" font-weight="700">3. TIRION WORKED</text>
+      <circle cx="574" cy="96" r="24" fill="#238636"/>
+      <text x="574" y="102" fill="#fff" font-size="18" text-anchor="middle">15</text>
+      <text x="574" y="146" fill="#e6edf3" font-size="12" text-anchor="middle">15 branches patched</text>
+      <text x="574" y="164" fill="#8b949e" font-size="11" text-anchor="middle">39 non-zero retries logged</text>
+
+      <text x="710" y="42" fill="#f85149" font-size="12" font-weight="700">4. HONEST HANDOVER</text>
+      <circle cx="802" cy="96" r="24" fill="#8957e5"/>
+      <text x="802" y="102" fill="#fff" font-size="16" text-anchor="middle">OK</text>
+      <text x="802" y="146" fill="#e6edf3" font-size="12" text-anchor="middle">3 refused honestly</text>
+      <text x="802" y="164" fill="#8b949e" font-size="11" text-anchor="middle">ready for morning coffee</text>
+    </svg>
+  </section>
+
+  <section>
+    <h2>What Went Wrong (No Sugarcoating)</h2>
+    
+    <div class="fail-card">
+      <div class="fail-head"><code>AaKYyA_1KEsU7_AK_XMp</code> · <span>text:S8565</span> · 3 attempts</div>
+      <div class="fail-file"><code>pyproject.toml</code></div>
+      <p>Blocked by safety fence (fail-on-ask denied network/tool call).</p>
+    </div>
+
+    <div class="fail-card">
+      <div class="fail-head"><code>AaKYyA_yKEsU7_AK_XMc</code> · <span>python:S7493</span> · 3 attempts</div>
+      <div class="fail-file"><code>scripts/run_evidence_refinement_benchmark.py</code></div>
+      <p>Hit API quota (RESOURCE_EXHAUSTED).</p>
+    </div>
+
+    <div class="fail-card">
+      <div class="fail-head"><code>AaKYyA_yKEsU7_AK_XMg</code> · <span>pythonsecurity:S8707</span> · 3 attempts</div>
+      <div class="fail-file"><code>scripts/run_evidence_refinement_benchmark.py</code></div>
+      <p>Local llama.cpp context reported as 8,192 (below Tirion minimum).</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Patched Branches (15)</h2>
+    <table>
+      <thead><tr><th>Issue</th><th>Rule</th><th>File</th><th>Attempts</th><th>Branch</th></tr></thead>
+      <tbody><tr>
+      <td><code>AaKYyA_yKEsU7_AK_XMd</code></td>
+      <td><code>python:S7493</code></td>
+      <td>scripts/run_evidence_refinement_benchmark.py:207</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_yKEsU7_AK_XMd</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_yKEsU7_AK_XMe</code></td>
+      <td><code>python:S7493</code></td>
+      <td>scripts/run_evidence_refinement_benchmark.py:211</td>
+      <td>3</td>
+      <td><code>nightshift/AaKYyA_yKEsU7_AK_XMe</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_yKEsU7_AK_XMh</code></td>
+      <td><code>pythonsecurity:S8707</code></td>
+      <td>scripts/run_evidence_refinement_benchmark.py:211</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_yKEsU7_AK_XMh</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_yKEsU7_AK_XMf</code></td>
+      <td><code>python:S7493</code></td>
+      <td>scripts/run_evidence_refinement_benchmark.py:279</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_yKEsU7_AK_XMf</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLR</code></td>
+      <td><code>python:S1244</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:446</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLR</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLS</code></td>
+      <td><code>python:S1244</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:447</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLS</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLT</code></td>
+      <td><code>python:S1244</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:448</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLT</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLV</code></td>
+      <td><code>python:S1244</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:450</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLV</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLW</code></td>
+      <td><code>python:S1244</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:451</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLW</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLX</code></td>
+      <td><code>python:S7493</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:504</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLX</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_VKEsU7_AK_XLY</code></td>
+      <td><code>python:S7493</code></td>
+      <td>scripts/run_hybrid_repeatability_study.py:569</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_VKEsU7_AK_XLY</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA-5KEsU7_AK_XKz</code></td>
+      <td><code>python:S8786</code></td>
+      <td>src/router/coordinator.py:687</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA-5KEsU7_AK_XKz</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_jKEsU7_AK_XL5</code></td>
+      <td><code>python:S1244</code></td>
+      <td>scripts/audit_eval_v2.py:156</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_jKEsU7_AK_XL5</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_tKEsU7_AK_XMP</code></td>
+      <td><code>pythonsecurity:S8705</code></td>
+      <td>scripts/browser_compare_plain_hybrid.py:114</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_tKEsU7_AK_XMP</code></td>
+    </tr>
+<tr>
+      <td><code>AaKYyA_TKEsU7_AK_XLP</code></td>
+      <td><code>pythonsecurity:S8707</code></td>
+      <td>scripts/compare_plain_vector_hybrid.py:78</td>
+      <td>2</td>
+      <td><code>nightshift/AaKYyA_TKEsU7_AK_XLP</code></td>
+    </tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Hybrid Digest (Copy for Slack / Discord / Email)</h2>
+    <pre id="brief">NightShift Morning Brief — 15 patched, 3 stuck, 7 pending
+• Overnight survival: 14 crash recoveries, 24 rate-limit fallbacks, 39 non-zero retries.
+• What went wrong: quota hits on Gemini Pro/Helium, slow upstream timeouts on Kimi, local Qwen3 ctx cap at 8,192.
+• Full dashboard + comic recap: &lt;PASTE_DASHBOARD_URL&gt;</pre>
+    <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('brief').textContent);this.textContent='Copied!';">Copy Brief</button>
+  </section>
+
+  <footer>Generated 2026-12-23T14:39:27.783Z from run-2026-12-21.jsonl, run-2026-12-22.jsonl · NightShift Gatekeeper</footer>
+</div>
+</body>
+</html>
