@@ -162,7 +162,8 @@ export function buildDashboard(runsDir = DEFAULT_RUNS_DIR) {
   .plain p { margin:0; color:var(--muted); font-size:13.5px; }
   section { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:22px; margin-bottom:18px; }
   h2 { margin:0 0 14px; font-size:18px; letter-spacing:-.01em; }
-  .comic { width:100%; height:auto; display:block; border-radius:12px; background:#0b0f17; border:1px solid var(--line); }
+  .comic-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:12px; }
+  .comic { width:100%; min-width:720px; height:auto; display:block; border-radius:12px; background:#0b0f17; border:1px solid var(--line); }
   .story-card { background:var(--surface-2); border:1px solid var(--line); border-left:3px solid var(--err); border-radius:12px; padding:14px 16px; margin-bottom:10px; }
   .story-top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:4px; }
   .story-file { margin-bottom:6px; font-size:12.5px; }
@@ -185,6 +186,19 @@ export function buildDashboard(runsDir = DEFAULT_RUNS_DIR) {
   .muted { color:var(--muted); }
   pre { background:#0b0e14; border:1px solid var(--line); padding:14px; border-radius:10px; white-space:pre-wrap; font-size:13px; margin:0; }
   footer { text-align:center; color:var(--muted); font-size:12px; margin-top:24px; }
+  @media (max-width:640px) {
+    body { padding:16px 12px 40px; font-size:13.5px; }
+    .hero { flex-direction:column; align-items:flex-start; gap:10px; }
+    h1 { font-size:26px; }
+    .bar-card, section, .plain { padding:14px; border-radius:12px; }
+    .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .metric .v { font-size:22px; }
+    .controls { flex-direction:column; align-items:stretch; }
+    .filters { width:100%; }
+    input[type="search"] { width:100%; min-width:0; }
+    table { font-size:12px; }
+    th, td { padding:8px 6px; white-space:nowrap; }
+  }
 </style>
 </head>
 <body>
@@ -235,7 +249,8 @@ export function buildDashboard(runsDir = DEFAULT_RUNS_DIR) {
   </div>
 
   <section>
-    <h2>The Night Shift in 4 Panels</h2>
+    <h2>The Night Shift in 4 Panels <span class="muted" style="font-size:12px;font-weight:400">(swipe on mobile)</span></h2>
+    <div class="comic-wrap">
     <svg class="comic" viewBox="0 0 960 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4-panel comic recap">
       <defs>
         <linearGradient id="p1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#172554"/><stop offset="100%" stop-color="#0f172a"/></linearGradient>
@@ -276,6 +291,7 @@ export function buildDashboard(runsDir = DEFAULT_RUNS_DIR) {
       <text x="833" y="172" fill="#f3e8ff" font-size="12" text-anchor="middle">Items honestly blocked</text>
       <text x="833" y="189" fill="#94a3b8" font-size="10.5" text-anchor="middle">Zero fake green checkmarks</text>
     </svg>
+    </div>
   </section>
 
   <section>
