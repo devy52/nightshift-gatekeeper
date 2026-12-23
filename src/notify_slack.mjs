@@ -59,8 +59,8 @@ export function buildSlackPayload(runsDir = join(process.cwd(), "runs")) {
   };
 }
 
-export async function sendSlackNotification({ dryRun = false } = {}) {
-  const payload = buildSlackPayload();
+export async function sendSlackNotification({ dryRun = false, runsDir = join(process.cwd(), "runs") } = {}) {
+  const payload = buildSlackPayload(runsDir);
   const webhook = process.env.SLACK_WEBHOOK_URL;
   if (dryRun || !webhook) {
     console.log(JSON.stringify({ sent: false, reason: webhook ? "dry-run" : "missing SLACK_WEBHOOK_URL", payload }, null, 2));

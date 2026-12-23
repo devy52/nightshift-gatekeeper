@@ -21,6 +21,8 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { buildDashboard } from "./dashboard.mjs";
+import { sendSlackNotification } from "./notify_slack.mjs";
 import {
   AgentWorkflowRunner,
   OmegaRuntime,
@@ -660,6 +662,24 @@ export async function runShift({
     ...counts
   });
   logStep(runsDir, "shift_completed", { reportPath, ...counts });
+
+  if (!dryRun) {
+    try {
+      const dashboardPath = buildDashboard(runsDir);
+      logStep(runsDir, "dashboard_generated", { dashboardPath });
+    } catch (err) {
+      logStep(runsDir, "dashboard_error", { message: scrubSecrets(err.message) });
+    }
+    if (process.env.SLACK_WEBHOOK_URL) {
+      try {
+        const slackRes = await sendSlackNotification({ runsDir });
+        logStep(runsDir, "slack_notified", { sent: slackRes.sent, status: slackRes.status ?? null });
+      } catch (err) {
+        logStep(runsDir, "slack_notify_error", { message: scrubSecrets(err.message) });
+      }
+    }
+  }
+
   return {
     checkpointPath,
     reportPath,
